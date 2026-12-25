@@ -509,6 +509,13 @@ func extractTextContent(msg *waProto.Message) string {
 	} else if extendedText := msg.GetExtendedTextMessage(); extendedText != nil {
 		return extendedText.GetText()
 	}
+	// Media captions live on the media message itself, not in a text
+	// field — without this every captioned photo/video stored empty text.
+	if img := msg.GetImageMessage(); img != nil && img.GetCaption() != "" {
+		return img.GetCaption()
+	} else if vid := msg.GetVideoMessage(); vid != nil && vid.GetCaption() != "" {
+		return vid.GetCaption()
+	}
 	return ""
 }
 
@@ -1713,13 +1720,10 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				if msg == nil || msg.Message == nil {
 					continue
 				}
+				// Same extractor as the live path (includes media captions).
 				var content string
 				if msg.Message.Message != nil {
-					if conv := msg.Message.Message.GetConversation(); conv != "" {
-						content = conv
-					} else if ext := msg.Message.Message.GetExtendedTextMessage(); ext != nil {
-						content = ext.GetText()
-					}
+					content = extractTextContent(msg.Message.Message)
 				}
 				var mediaType, filename, url string
 				var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -1741,15 +1745,8 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					if msg.Message.Key.FromMe != nil {
 						isFromMe = *msg.Message.Key.FromMe
 					}
-					if !isFromMe && msg.Message.Key.Participant != nil && *msg.Message.Key.Participant != "" {
-						sender = *msg.Message.Key.Participant
-					} else if isFromMe {
-						sender = client.Store.ID.User
-					} else {
-						sender = jid.User
-					}
-				} else {
-					sender = jid.User
+					sender = resolveHistorySender(msg.Message.Key.Participant,
+						isFromMe, client.Store.ID.User)
 				}
 
 				msgID := ""
@@ -1785,6 +1782,24 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 	}
 
 	fmt.Printf("History sync complete. Stored %d messages.\n", syncedCount)
+}
+
+// resolveHistorySender picks the stored sender for a history-sync message.
+// Participant carries the real author (normalized to the bare user part,
+// matching the live path). When it is absent the sender is unknown — it
+// must NEVER fall back to the chat (group) ID: that fallback wrote the
+// group ID into every teammate row and made authors unattributable.
+func resolveHistorySender(participant *string, isFromMe bool, ownUser string) string {
+	if participant != nil && *participant != "" {
+		if pjid, err := types.ParseJID(*participant); err == nil && pjid.User != "" {
+			return pjid.User
+		}
+		return *participant
+	}
+	if isFromMe {
+		return ownUser
+	}
+	return ""
 }
 
 func requestHistorySync(client *whatsmeow.Client) {

@@ -118,6 +118,11 @@ function doSaveGeminiKey() {
   err.classList.add('hidden');
   api('/setup/gemini-key', 'POST', {api_key: input.value}).then(function(data) {
     if (data.ok) { input.value = ''; pollState(); }
+    else if (data.error === 'unauthorized') {
+      err.textContent = 'Please log in first, then save the key.';
+      err.classList.remove('hidden');
+      requireAuth();
+    }
     else { err.textContent = data.error || 'Invalid key'; err.classList.remove('hidden'); }
   });
 }
@@ -136,8 +141,17 @@ function agoMinutes(iso) {
   return mins + ' min';
 }
 
+function requireAuth() {
+  hide('view-setup'); hide('view-connected');
+  api('/setup/info').then(function(data) {
+    if (data.password_set) { hide('screen-set-password'); show('screen-login'); }
+    else { hide('screen-login'); show('screen-set-password'); }
+  }).catch(function() { show('screen-login'); });
+}
+
 function pollState() {
   api('/setup/state').then(function(data) {
+    if (data && data.error === 'unauthorized') { requireAuth(); return; }
     if (data.state === 'READY') {
       hide('view-setup'); show('view-connected');
       document.getElementById('connected-line').textContent =

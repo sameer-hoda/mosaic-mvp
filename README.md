@@ -77,7 +77,9 @@ never printed, logged, or committed (tests use fake keys).
 ## Going live (needs your phone)
 
 1. `bash scripts/hermes_start.sh` (builds the Go bridge, starts
-   bridge + brain), open the wizard URL it prints.
+   bridge + brain), then open the wizard at
+   `http://127.0.0.1:8080` in your browser (`BRIDGE_PORT` overrides
+   the port).
 2. Set a setup password, paste your Gemini key (or export
    `GEMINI_API_KEY`), scan the WhatsApp QR.
 3. Export the run config and restart:

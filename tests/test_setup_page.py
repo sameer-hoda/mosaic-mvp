@@ -47,3 +47,15 @@ def test_gemini_key_form_posts_to_endpoint():
     assert 'type="password"' in src
     assert "/setup/gemini-key" in src
     assert "doSaveGeminiKey" in src
+
+
+def test_unauthenticated_state_routes_to_login():
+    src = _src()
+    assert "requireAuth" in src
+    assert "data.error === 'unauthorized'" in src or \
+        'data.error === "unauthorized"' in src
+
+
+def test_key_save_says_login_first_when_unauthorized():
+    src = _src()
+    assert "Please log in first" in src

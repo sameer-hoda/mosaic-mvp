@@ -47,7 +47,8 @@ def flush_pending():
     import requests
     conn = _get_outbox_db()
     rows = conn.execute(
-        "SELECT id, jid, text, attempts FROM outbox WHERE sent_at IS NULL ORDER BY id"
+        "SELECT id, jid, text, attempts, queued_at FROM outbox"
+        " WHERE sent_at IS NULL ORDER BY id"
     ).fetchall()
 
     if not rows:
@@ -65,7 +66,7 @@ def flush_pending():
         headers["X-Bridge-Token"] = token
 
     for row in rows:
-        msg_id, jid, text, attempts = row
+        msg_id, jid, text, attempts, queued_at = row
         try:
             resp = requests.post(
                 url,
@@ -80,7 +81,14 @@ def flush_pending():
                 )
                 sent_count += 1
             else:
+                # Bridge answered but refused: a real send failure.
                 _handle_failure(conn, msg_id, jid, attempts)
+        except requests.exceptions.RequestException:
+            # Bridge unreachable (boot race, restart): not a send
+            # failure — hold the message without spending an attempt.
+            # Drop only once it has been stuck for 15 minutes.
+            if time.time() - (queued_at or 0) > 900:
+                _handle_failure(conn, msg_id, jid, 2)
         except Exception:
             _handle_failure(conn, msg_id, jid, attempts)
 
